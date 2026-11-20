@@ -1,0 +1,31 @@
+{
+  "name": "dsh-ssh-remote",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SSH remote-access tools for the DeepSeek Harness: run commands and move files on configured servers over OpenSSH.",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": {
+      "default": "./lib/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib"
+  ],
+  "scripts": {
+    "smoke": "node scripts/smoke.mjs"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "ssh",
+    "remote"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT"
+}

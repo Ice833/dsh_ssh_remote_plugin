@@ -1,0 +1,13 @@
+# 运行时数据与凭据 —— 绝不入仓
+node_modules/
+servers.json
+known_hosts
+ssh_key
+ssh_key.pub
+id_*
+*.pem
+*.key
+
+# 杂项
+*.log
+.DS_Store

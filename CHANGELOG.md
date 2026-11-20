@@ -1,0 +1,33 @@
+# Changelog
+
+本插件的所有重要变更记录在此。
+
+## [1.0.0] — 2026-11-20
+
+### 新增
+
+- 宿主平面的 Cordis 插件 `dsh-ssh-remote`，通过系统 OpenSSH 客户端提供 7 个模型工具：
+  `ssh_exec`、`ssh_ls`、`ssh_read`、`ssh_write`、`ssh_upload`、`ssh_download`、`ssh_status`。
+- 三种认证：`agent`（复用宿主 ssh-agent 与 `~/.ssh` 默认密钥）、
+  `keyfile`（默认 `$DSH_HOME/ssh-remote/ssh_key`，支持口令）、
+  `password`（`password` / `passwordEnv`，经一次性 askpass 助手传递，不进 argv、不进日志）。
+- 服务器清单 `$DSH_HOME/ssh-remote/servers.json`；每次调用重读，改动即时生效（无需重启）。
+  也可在组合行 `config.servers` 内联定义，两处按 id 合并、文件优先。
+- `proxyJump`、独立 `known_hosts`（不污染 `~/.ssh`）、`connectTimeoutSec` / `timeoutSec`、
+  stdout/stderr 字节截断、`exec.signal` 取消。
+- 零运行时依赖（只用 `node:` 内置模块）：可从任意锚点加载，跨 DSH 安装与小版本兼容。
+- `scripts/smoke.mjs` 离线自测：用宿主自己的 JSON-Schema 校验器验证全部工具定义，
+  并覆盖「配置缺失 / 配置损坏 / 连不通 / 缺私钥 / 缺密码 / 未知服务器」等失败路径。
+
+### 已验证
+
+- 真实服务器 `lxy@192.168.6.32`（OpenSSH 8.9p1，Ubuntu 22.04，kernel 6.8）：
+  7 个工具全部通过，含 UTF-8 写入回读、64 KiB 上下传 `sha256` + `cmp` 校验、
+  行区间读取、远端非零退出码、独立 known_hosts。
+- 宿主进程重启、并切换到另一套安装（`0.1.2-rc.1` nvm → `0.2.2-rc.5` npx 缓存）后仍正常挂载。
+
+### 已知限制（计划 1.1.0 处理）
+
+- 超时目前以工具错误形式抛出（`timed out after Ns`），而不是返回 `timedOut: true` 的结果；
+  并且只终止本机 ssh 客户端，**远端命令可能继续运行**。
+- 远端命令恰好 `exit 255` 会被归类为传输层错误（ssh 自己也用 255 表示传输失败，无法从退出码区分）。
