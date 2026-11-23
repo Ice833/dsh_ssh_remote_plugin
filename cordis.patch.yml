@@ -1,0 +1,12 @@
+# Bundle patch layer for dsh-ssh-remote.
+#
+# The profile lists this package in `dsh.profile.bundles`, which makes this file
+# one of the profile's patch layers. The row below mounts the package's main
+# entry (`lib/index.js`) as a host-plane Cordis plugin.
+#
+# Do NOT also insert the same `- id: ssh-remote` row from the profile's own
+# cordis.patch.yml: two rows registering the same tool names in one process
+# collide.
+- insert:
+    - id: ssh-remote
+      name: dsh-ssh-remote

@@ -2,6 +2,17 @@
 
 本插件的所有重要变更记录在此。
 
+## [1.0.1] — 2026-11-23
+
+### 变更
+
+- 包装为正式的 profile bundle：新增 `cordis.patch.yml`（含 `- id: ssh-remote` 挂载行），
+  `package.json` 增加 `dsh.bundle.patch`；`web` profile 的 `dsh.profile.bundles` 收录本包，
+  并从 profile 自己的 `cordis.patch.yml` 移除原先手写的 `insert` 行（两处同时挂载会重复注册工具）。
+- 结果：出现在插件管理器 / 插件菜单中（`availability: profile`、`enabled: true`、`removable: true`），
+  可用 GUI 开关与卸载；挂载来源由「用户补丁层」变为「bundle 层」，运行时行为不变。
+- `servers.json` 每次调用重读的机制不变；插件代码修改仍需要重启宿主生效。
+
 ## [1.0.0] — 2026-11-20
 
 ### 新增
