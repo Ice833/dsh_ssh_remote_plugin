@@ -2,6 +2,27 @@
 
 本插件的所有重要变更记录在此。
 
+## [1.1.0] — 2026-11-23
+
+### 新增
+
+- **右侧栏远程文件浏览器**（浏览器半边 `lib/client.js`，纯手写 classic script，无需构建）：
+  注册 `ssh-remote` 标签类型与 `sidebar.right.pane.tab` 正文槽、左侧栏底部 `sidebar.footer.action`
+  入口按钮；面板内可切换服务器、进出目录、刷新、预览文件、展示失败原因。
+- 宿主新增 3 条只读 JSON 路由（`servers` / `ls` / `read`），注册在
+  **`ctx.connection.fetch`** 的共享 `/api` 通道上，沿用 Connection 的浏览器鉴权与
+  Host/Origin 校验；响应统一 `{ok, value}` / `{ok, error}` 信封。
+- `ssh_ls` / `ssh_read` 的远端逻辑抽成 `remoteListing` / `remoteRead`，工具与面板路由共用同一实现。
+- 新增离线自测 `scripts/client-smoke.mjs`（模块格式、注册、渲染）与
+  `scripts/api-smoke.mjs`（三条路由对真机跑通）。
+- `package.json` 增加 `dsh.client`（`platform: web`、`immediately: true`、`inject` 右栏与左栏客户端包）
+  与 `./client` 导出；`files`/`scripts` 相应更新。
+
+### 说明
+
+- 浏览器半边为 `__ModuleLoader__.load({ id: 'dsh-ssh-remote', factory })` 形态，React 取自浏览器模块表；
+  首次启用需要重启宿主（新 `dsh.client` 声明要进客户端模块图），之后改 `lib/client.js` 存盘即可热替换。
+
 ## [1.0.2] — 2026-11-23
 
 ### 修复

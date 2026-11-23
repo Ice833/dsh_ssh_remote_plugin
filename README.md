@@ -9,6 +9,7 @@ $DSH_HOME/
 ├── local-plugins/dsh-ssh-remote/     # 插件包本体（这个目录）
 │   ├── lib/index.js                  # 7 个 ssh_* 工具的注册与实现
 │   ├── lib/ssh.js                    # 进程 / ssh / scp 机制（零依赖）
+│   ├── lib/client.js                 # 右边栏文件浏览器（浏览器半边，无需构建）
 │   └── servers.example.json
 ├── ssh-remote/
 │   ├── servers.json                  # 服务器清单（每次调用都重读，改完即生效）
@@ -102,6 +103,34 @@ $DSH_HOME/
 - 私钥 `0600`、数据目录 `0700`、`known_hosts` 独立于 `~/.ssh`：插件不读写、也不修改用户自己的 SSH 目录。
 - 密码/口令只经一次性 askpass 临时脚本（`0700`，用完即删）传递，不进 argv、不进日志；能用 `passwordEnv` 就别写明文。
 - 插件不经过 bash 工具，因此 `cc-safety-net` 之类的命令层拦截**不**覆盖它——这是给代理的真实远程能力，按「等同于宿主 shell 访问」对待。想收敛权限就用服务器侧的受限账号。
+
+## 右边栏文件浏览器
+
+`lib/client.js` 是浏览器半边：它向右侧栏注册一个 `ssh-remote` 标签类型，并把远程目录树画在面板里。
+**打开方式**：左侧栏底部的 **SSH 远程文件** 按钮（`sidebar.footer.action` 席位）→ 右侧栏出现「SSH 文件」标签。
+
+面板能力：
+
+- 服务器下拉（多个服务器时）、当前绝对路径、**上级** / **刷新** 按钮；
+- 目录行显示 `名称 / 大小 / mtime`，点目录进入、点文件读前 20 KB 做预览；
+- 空目录、未配置服务器、SSH 失败、未知服务器都会在面板内显示明确原因。
+
+数据通道：浏览器**不直接说 SSH**，而是走宿主的 3 条 JSON 路由 ——
+
+| 路由 | 请求体 | 返回 |
+| --- | --- | --- |
+| `POST /api/dsh-ssh-remote/servers` | `{}` | 服务器清单（不含任何凭据）、默认服务器、配置文件路径与解析错误 |
+| `POST /api/dsh-ssh-remote/ls` | `{ server?, path? }` | `{ server, host, path, entries[] }` |
+| `POST /api/dsh-ssh-remote/read` | `{ server?, path, offset?, limit?, maxBytes? }` | `{ content, bytes, truncated, lineRange }` |
+
+这三条路由注册在 **`ctx.connection.fetch`** 的共享 `/api` 通道上，因此沿用 Connection 自带的浏览器鉴权与 Host/Origin 校验（不额外开裸 HTTP 路由）。响应统一是 `{ ok: true, value }` 或 `{ ok: false, error }`，失败也走 HTTP 200，便于前端直接展示原因。
+
+验证脚本（都不需要浏览器）：
+
+```bash
+node scripts/client-smoke.mjs   # 模块格式、tab 类型/槽位注册、开面板按钮、渲染外壳
+node scripts/api-smoke.mjs      # 三条路由对着真实服务器跑（挂假 ctx，不重启宿主）
+```
 
 ## 维护
 

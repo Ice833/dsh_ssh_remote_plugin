@@ -1,14 +1,15 @@
 {
   "name": "dsh-ssh-remote",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "private": true,
-  "description": "SSH remote-access tools for the DeepSeek Harness: run commands and move files on configured servers over OpenSSH.",
+  "description": "SSH remote access for the DeepSeek Harness: host tools plus a right-sidebar remote file browser.",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
     ".": {
       "default": "./lib/index.js"
     },
+    "./client": "./lib/client.js",
     "./package.json": "./package.json"
   },
   "files": [
@@ -16,7 +17,8 @@
     "cordis.patch.yml"
   ],
   "scripts": {
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "smoke:api": "node scripts/api-smoke.mjs"
   },
   "keywords": [
     "deepseek-harness",
@@ -28,6 +30,14 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
     }
   },
   "engines": {
