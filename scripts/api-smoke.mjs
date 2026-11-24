@@ -14,22 +14,33 @@ const plugin = await import('../lib/index.js')
 
 const tools = []
 const routes = []
+let injected = 0
 const fakeCtx = {
   tools: { register: (definition) => (tools.push(definition.name), () => {}) },
   effect: (callback) => {
     const disposer = callback()
     return () => disposer?.()
   },
-  get: (name) => (name === 'connection'
-    ? {
-      fetch: {
-        register(route) {
-          routes.push(route)
-          return async () => {}
+  get: () => undefined,
+  // The row waits for Connection via ctx.inject; simulate the service arriving.
+  inject(deps, callback) {
+    assert.deepEqual(deps, ['connection'])
+    injected += 1
+    callback({
+      connection: {
+        fetch: {
+          register(route) {
+            routes.push(route)
+            return async () => {}
+          },
         },
       },
-    }
-    : undefined),
+      effect: (inner) => {
+        const disposer = inner()
+        return () => disposer?.()
+      },
+    })
+  },
 }
 
 plugin.apply(fakeCtx, {})
@@ -41,7 +52,8 @@ assert.deepEqual(paths, [
   'POST /api/dsh-ssh-remote/read',
 ])
 assert.ok(routes.every((route) => route.requestBody === 'buffered'), 'all routes buffer their body')
-console.log(`✔ plugin mounted: ${tools.length} tools + ${routes.length} authenticated routes`)
+assert.equal(injected, 1, 'the panel API waits for Connection through ctx.inject')
+console.log(`✔ plugin mounted: ${tools.length} tools + ${routes.length} authenticated routes (via ctx.inject)`)
 
 /** Call one route the way the browser does. */
 async function call(route, payload) {

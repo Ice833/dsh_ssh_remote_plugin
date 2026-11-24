@@ -59,6 +59,9 @@ const fakeCtx = {
     const disposer = callback()
     return () => disposer?.()
   },
+  // This suite runs headless: no Connection service ever arrives, so the panel
+  // routes must simply stay pending without affecting the tools.
+  inject() {},
 }
 
 const dataDir = mkdtempSync(join(process.env.TMPDIR ?? '/tmp', 'dsh-ssh-smoke-'))
