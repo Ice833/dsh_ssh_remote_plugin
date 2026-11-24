@@ -104,21 +104,25 @@ $DSH_HOME/
 - 密码/口令只经一次性 askpass 临时脚本（`0700`，用完即删）传递，不进 argv、不进日志；能用 `passwordEnv` 就别写明文。
 - 插件不经过 bash 工具，因此 `cc-safety-net` 之类的命令层拦截**不**覆盖它——这是给代理的真实远程能力，按「等同于宿主 shell 访问」对待。想收敛权限就用服务器侧的受限账号。
 
-## 侧栏入口与主区面板
+## 会话标题栏入口 + 右侧栏面板
 
-`lib/client.js` 是浏览器半边：它在左侧栏**面板列表**里注册一行「SSH 远程文件」（`order: 25`，
-正好排在「上下文洞察」下方），并注册同名主区面板（`main` 槽，key 相同）。点这一行，中间主区就打开
-远程文件浏览器 —— 和「上下文洞察」一样的交互方式。
+`lib/client.js` 是浏览器半边：它在**每个会话的标题栏工具区**放一个 SSH 图标按钮
+（`conversation.session.header.utilities`，`order: 10`），点击打开该会话的右侧栏
+「SSH 远程文件」标签（`sidebarRightTabs` 注册 `ssh-remote` 类型 + `sidebar.right.pane.tab` 正文）。
 
-- 图标：`sidebar.panel.icon` 工厂按 id 分派，渲染一个文件夹 + 提示符的 glyph（`size` / `active` 由侧栏传入）。
-- 面板：服务器下拉（多服务器时）、当前路径、**上级** / **刷新**、目录行（名称 / 大小 / mtime）、
+**为什么在右侧栏**：右侧栏是**每会话一个停靠面**，天然是「这个工作区/会话连哪台服务器」的作用域。
+
+- **服务器按会话记忆**：首次打开取 `servers.json` 的 `default`；在下拉里切换后写入
+  `localStorage['dsh-ssh-remote.v1.<sessionId>']`，该会话下次打开自动沿用；
+  不同会话（以及不同工作区的会话）互不影响。
+- 面板：标题行、服务器下拉、当前路径、**上级** / **刷新**、目录行（名称 / 大小 / mtime）、
   点目录进入、点文件预览前 20 KB；未配置、连不通、未知服务器都在面板内显示原因。
-- 字体：面板中英文统一使用
-  `-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif`；
-  仅目录行的 `▸/@/·` 字形与文件预览正文保留等宽（代码可读性）。
+- 字体：中英文统一 `-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "PingFang SC",
+  "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif`；仅目录字形与文件预览保留等宽。
 
-> 侧栏面板列表的每一行都是**主区面板切换器**（点击会 `selectPanel(id)`），所以这一行必须配一个 `main`
-> 面板；不能用它只开右侧栏。这也正是本插件从「右侧栏标签」改为「主区面板」的原因。
+> 为什么不用左侧栏的面板列表（「上下文洞察」那一行）：那一行由侧栏 owner 渲染，点击必然
+> `selectPanel(id)` 切换**中间主区**面板，而主区面板是全局面板、拿不到会话作用域——这正是把它
+> 放在右侧栏的原因。
 
 数据通道：浏览器**不直接说 SSH**，而是走宿主的 3 条 JSON 路由 ——
 
@@ -129,13 +133,12 @@ $DSH_HOME/
 | `POST /api/dsh-ssh-remote/read` | `{ server?, path, offset?, limit?, maxBytes? }` | `{ content, bytes, truncated, lineRange }` |
 
 这三条路由注册在 **`ctx.connection.fetch`** 的共享 `/api` 通道上，沿用 Connection 自带的浏览器鉴权与
-Host/Origin 校验（不额外开裸 HTTP 路由）。响应统一是 `{ ok: true, value }` 或 `{ ok: false, error }`，
-失败也走 HTTP 200，便于前端直接展示原因。
+Host/Origin 校验。响应统一是 `{ ok: true, value }` 或 `{ ok: false, error }`，失败也走 HTTP 200。
 
 验证脚本（都不需要浏览器）：
 
 ```bash
-node scripts/client-smoke.mjs   # 模块格式、侧栏行 order、main 面板、图标、面板外壳
+node scripts/client-smoke.mjs   # 模块格式、tab 类型、正文 inject 携带 sessionId、标题栏按钮、面板外壳
 node scripts/api-smoke.mjs      # 三条路由对着真实服务器跑（挂假 ctx，不重启宿主）
 ```
 

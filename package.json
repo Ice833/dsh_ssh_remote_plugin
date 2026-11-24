@@ -1,6 +1,6 @@
 {
   "name": "dsh-ssh-remote",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "description": "SSH remote access for the DeepSeek Harness: host tools plus a right-sidebar remote file browser.",
   "type": "module",
@@ -35,7 +35,8 @@
       "platform": "web",
       "immediately": true,
       "inject": [
-        "@deepseek-ai/dsh-client-ui-sidebar"
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-client-ui-conversation"
       ]
     }
   },

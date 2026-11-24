@@ -1,8 +1,7 @@
 /**
  * Offline check of the browser half without a browser: loads the module in a
  * simulated `__ModuleLoader__`, inspects the plugin it returns, mounts it on a
- * fake Client context (`slots` only), and renders the panel tree through a tiny
- * React stub.
+ * fake Client context, and renders the panel tree through a tiny React stub.
  *
  *   node scripts/client-smoke.mjs
  */
@@ -20,6 +19,12 @@ globalThis.window = {
 Object.defineProperty(globalThis, 'navigator', { value: { language: 'zh-CN' }, configurable: true })
 globalThis.fetch = async () => {
   throw new Error('fetch is not expected during this offline check')
+}
+// Minimal storage surface: the panel reads/writes one key per Session.
+const store = new Map()
+globalThis.localStorage = {
+  getItem: (key) => (store.has(key) ? store.get(key) : null),
+  setItem: (key, value) => store.set(key, String(value)),
 }
 
 await import('../lib/client.js')
@@ -59,13 +64,26 @@ const requireStub = (id) => {
 }
 
 const plugin = captured.factory(requireStub)
-assert.deepEqual(plugin.inject, ['slots'], 'the panel needs the slot registry only')
+assert.deepEqual(plugin.inject, ['slots', 'sidebarRight', 'sidebarRightTabs'])
 assert.equal(typeof plugin.apply, 'function')
 
 // ── mount on a fake Client context ─────────────────────────────────────────
 const registrations = []
+const tabs = []
+const opened = []
 const slots = new Map()
 const fakeCtx = {
+  sidebarRightTabs: {
+    register(definition) {
+      tabs.push(definition)
+      return () => {}
+    },
+  },
+  sidebarRight: {
+    openTab(kind, options) {
+      opened.push({ kind, options })
+    },
+  },
   slots: {
     inject(name, callback) {
       callback()
@@ -84,35 +102,59 @@ const fakeCtx = {
 
 plugin.apply(fakeCtx)
 
-const entry = registrations.find((item) => item.options.name === 'sidebar.panellist')
-const panel = registrations.find((item) => item.options.name === 'main')
-assert.ok(entry, 'sidebar panel-list row registered')
-assert.equal(entry.options.id, 'ssh-remote', 'row id is the panel id')
-assert.equal(entry.options.order, 25, 'row sits right below Context Insight (order 20)')
-assert.equal(entry.options.label(), 'SSH 远程文件', 'row label (zh)')
-assert.ok(panel, 'matching main panel registered')
-assert.equal(panel.options.key, 'ssh-remote', 'main panel keyed by the same id')
-assert.equal(registrations.length, 2, 'nothing else is registered (no right-sidebar tab, no foot button)')
-assert.equal(slots.has('sidebar.right.pane.tab:dsh-ssh-remote'), false)
-assert.equal(slots.has('sidebar.footer.action:ssh-remote-open'), false)
-console.log('✔ sidebar row (order 25) + main panel registered; right-sidebar tab and foot button gone')
+// The tab type: one right-sidebar tab kind per Session surface.
+assert.equal(tabs.length, 1)
+assert.equal(tabs[0].id, 'dsh-ssh-remote')
+assert.equal(tabs[0].kind, 'ssh-remote')
+assert.equal(tabs[0].keepMounted, true)
+assert.equal(tabs[0].title(), 'SSH 远程文件')
+console.log('✔ right-sidebar tab type registered (keepMounted, zh title)')
 
-// ── the sidebar glyph ──────────────────────────────────────────────────────
-const glyph = render(entry.component({ size: 18, active: false }))
-assert.match(glyph, /^<svg>/, 'the row component renders an svg glyph')
-assert.equal((glyph.match(/<path>/g) ?? []).length, 3, 'folder outline + two prompt strokes')
-console.log('✔ sidebar glyph renders an 18px svg')
+// Exactly three registrations: panel body, header entry, nothing else.
+assert.equal(registrations.length, 2, 'panel body + header entry only')
+const body = slots.get('sidebar.right.pane.tab:dsh-ssh-remote')
+const header = slots.get('conversation.session.header.utilities:ssh-remote')
+assert.ok(body, 'panel body registered under the tab id')
+assert.ok(header, 'session-header utility registered')
+assert.equal(slots.has('sidebar.panellist:ssh-remote'), false, 'no sidebar panel-list row (that would take over the main column)')
+assert.equal(slots.has('main:ssh-remote'), false, 'no main-column panel')
+console.log('✔ panel body + header entry registered; no main-column takeover')
+
+// The body receives its Session id through the slot `inject` face.
+const bodyOptions = registrations.find((item) => item.options.name === 'sidebar.right.pane.tab').options
+assert.equal(typeof bodyOptions.inject, 'function')
+assert.deepEqual(bodyOptions.inject('session-abc'), { sessionId: 'session-abc' })
+console.log('✔ body inject face carries the Session id (per-Session server memory)')
 
 // ── the panel body ─────────────────────────────────────────────────────────
-const shell = render(panel.component({}))
+const info = { tab: { navigation: { params: undefined } } }
+const shell = render(body({ sessionId: 'session-abc', useTabInfo: () => info }))
 assert.match(shell, /SSH 远程文件/, 'panel title row')
 assert.match(shell, /读取中…/, 'panel starts in its loading state')
 assert.match(shell, /↑/, 'up control rendered')
 assert.match(shell, /⟳/, 'refresh control rendered')
 console.log('✔ panel body renders: title row + header controls + loading note')
 
-// ── rows use the shared UI font stack ──────────────────────────────────────
-assert.ok(!/monospace/.test(JSON.stringify({ ...entry.options })), 'no monospace in registrations')
-console.log('✔ registrations carry no font overrides')
+// ── the header button opens this Session's panel ───────────────────────────
+const button = header({ sessionId: 'session-abc' })
+assert.equal(typeof button.props.onClick, 'function')
+assert.equal((render(button).match(/<path>/g) ?? []).length, 3, 'header button shows the folder + prompt glyph')
+button.props.onClick()
+assert.deepEqual(opened, [{ kind: 'ssh-remote', options: undefined }], 'header button opens the ssh-remote tab')
+console.log('✔ header button opens the right-sidebar tab')
+
+// A missing Session surface must not throw.
+let tolerated = true
+try {
+  plugin.apply({
+    ...fakeCtx,
+    sidebarRight: { openTab() { throw new Error('no session surface is mounted') } },
+  })
+  slots.get('conversation.session.header.utilities:ssh-remote')({}).props.onClick()
+} catch {
+  tolerated = false
+}
+assert.equal(tolerated, true, 'a missing Session surface is swallowed')
+console.log('✔ openTab without a Session surface is tolerated')
 
 console.log('\nclient half checks passed')

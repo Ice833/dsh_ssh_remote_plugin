@@ -2,6 +2,18 @@
 
 本插件的所有重要变更记录在此。
 
+## [1.3.0] — 2026-11-24
+
+### 变更
+
+- 回到**右侧栏**：重新注册 `sidebarRightTabs` 的 `ssh-remote` 类型与 `sidebar.right.pane.tab` 正文，
+  移除 `sidebar.panellist` 行与 `main` 主区面板（主区面板是全局面板，无法按工作区/会话区分服务器）。
+- 入口改为**会话标题栏工具区**的 SSH 图标按钮（`conversation.session.header.utilities`，`order: 10`），
+  只在该会话出现，点击打开本会话的右侧栏标签。
+- **服务器选择按会话记忆**：正文通过槽位 `inject` 拿到 `sessionId`，选择写入
+  `localStorage['dsh-ssh-remote.v1.<sessionId>']`；不同会话/工作区各自独立，首次回落到 servers.json 的 default。
+- `dsh.client.inject` 改为 `dsh-client-ui-sidebar-right` + `dsh-client-ui-conversation`。
+
 ## [1.2.0] — 2026-11-24
 
 ### 变更
