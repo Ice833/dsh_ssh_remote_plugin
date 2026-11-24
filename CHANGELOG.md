@@ -2,6 +2,22 @@
 
 本插件的所有重要变更记录在此。
 
+## [1.2.0] — 2026-11-24
+
+### 变更
+
+- 入口从左侧栏底部按钮搬到**面板列表**：注册 `sidebar.panellist` 一行（`id: ssh-remote`、`order: 25`，
+  位于「上下文洞察」下方）与同名 `main` 主区面板，点击即在中间主区打开浏览器；
+  同时移除 `sidebar.right.pane.tab` 与 `sidebar.footer.action` 两处注册（右侧栏标签随之取消）。
+  `dsh.client.inject` 去掉 `dsh-client-ui-sidebar-right`。
+- 面板字体统一为 `-apple-system` 打头的中英文 UI 字体栈，按钮与下拉显式 `font-family: inherit`；
+  仅目录行字形与文件预览正文保留等宽。
+- 面板顶部新增标题行（标题 + 当前服务器）。
+
+### 说明
+
+- 纯客户端改动：存盘即热替换，无需重启宿主；已打开的右侧栏标签需要关掉（其 tab 类型已移除）。
+
 ## [1.1.1] — 2026-11-24
 
 ### 修复

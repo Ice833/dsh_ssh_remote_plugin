@@ -1,7 +1,8 @@
 /**
  * Offline check of the browser half without a browser: loads the module in a
  * simulated `__ModuleLoader__`, inspects the plugin it returns, mounts it on a
- * fake Client context, and renders the panel tree through a tiny React stub.
+ * fake Client context (`slots` only), and renders the panel tree through a tiny
+ * React stub.
  *
  *   node scripts/client-smoke.mjs
  */
@@ -58,34 +59,20 @@ const requireStub = (id) => {
 }
 
 const plugin = captured.factory(requireStub)
-assert.deepEqual(plugin.inject, ['slots', 'sidebarRight', 'sidebarRightTabs'])
+assert.deepEqual(plugin.inject, ['slots'], 'the panel needs the slot registry only')
 assert.equal(typeof plugin.apply, 'function')
 
 // ── mount on a fake Client context ─────────────────────────────────────────
 const registrations = []
-const tabs = []
-const opened = []
-const slotsRegistry = new Map()
+const slots = new Map()
 const fakeCtx = {
-  sidebarRightTabs: {
-    register(definition) {
-      tabs.push(definition)
-      return () => {}
-    },
-  },
-  sidebarRight: {
-    openTab(kind, options) {
-      opened.push({ kind, options })
-      return 'tab-1'
-    },
-  },
   slots: {
     inject(name, callback) {
       callback()
     },
     register(options, component) {
       registrations.push({ options, component })
-      slotsRegistry.set(`${options.name}:${options.key ?? options.id}`, component)
+      slots.set(`${options.name}:${options.key ?? options.id}`, component)
       return () => {}
     },
   },
@@ -97,53 +84,35 @@ const fakeCtx = {
 
 plugin.apply(fakeCtx)
 
-assert.deepEqual(tabs.map((tab) => `${tab.id}|${tab.kind}`), ['dsh-ssh-remote|ssh-remote'], 'tab type')
-assert.ok(tabs[0].title() === 'SSH 文件', 'tab title localized (zh)')
-const body = slotsRegistry.get('sidebar.right.pane.tab:dsh-ssh-remote')
-const footer = slotsRegistry.get('sidebar.footer.action:ssh-remote-open')
-assert.ok(body, 'panel body registered under the tab id')
-assert.ok(footer, 'footer entry button registered')
-console.log(`✔ module ${captured.id} → tab type + body + footer entry (${registrations.length} slots)`)
+const entry = registrations.find((item) => item.options.name === 'sidebar.panellist')
+const panel = registrations.find((item) => item.options.name === 'main')
+assert.ok(entry, 'sidebar panel-list row registered')
+assert.equal(entry.options.id, 'ssh-remote', 'row id is the panel id')
+assert.equal(entry.options.order, 25, 'row sits right below Context Insight (order 20)')
+assert.equal(entry.options.label(), 'SSH 远程文件', 'row label (zh)')
+assert.ok(panel, 'matching main panel registered')
+assert.equal(panel.options.key, 'ssh-remote', 'main panel keyed by the same id')
+assert.equal(registrations.length, 2, 'nothing else is registered (no right-sidebar tab, no foot button)')
+assert.equal(slots.has('sidebar.right.pane.tab:dsh-ssh-remote'), false)
+assert.equal(slots.has('sidebar.footer.action:ssh-remote-open'), false)
+console.log('✔ sidebar row (order 25) + main panel registered; right-sidebar tab and foot button gone')
 
-// ── render the panel shell ─────────────────────────────────────────────────
-const shell = render(createElement(body, {}))
+// ── the sidebar glyph ──────────────────────────────────────────────────────
+const glyph = render(entry.component({ size: 18, active: false }))
+assert.match(glyph, /^<svg>/, 'the row component renders an svg glyph')
+assert.equal((glyph.match(/<path>/g) ?? []).length, 3, 'folder outline + two prompt strokes')
+console.log('✔ sidebar glyph renders an 18px svg')
+
+// ── the panel body ─────────────────────────────────────────────────────────
+const shell = render(panel.component({}))
+assert.match(shell, /SSH 远程文件/, 'panel title row')
 assert.match(shell, /读取中…/, 'panel starts in its loading state')
 assert.match(shell, /↑/, 'up control rendered')
 assert.match(shell, /⟳/, 'refresh control rendered')
-console.log('✔ panel shell renders: header controls + loading note')
+console.log('✔ panel body renders: title row + header controls + loading note')
 
-// ── render one entry row shape through the same stubs ──────────────────────
-const rowLike = render(createElement(
-  'button',
-  null,
-  createElement('span', null, '▸'),
-  createElement('span', null, 'data/'),
-))
-assert.match(rowLike, /data\//)
-console.log('✔ row markup shape is a button with glyph + name cells')
-
-// ── footer button opens the tab ────────────────────────────────────────────
-const button = footer({})
-const onClick = button.props.onClick
-assert.equal(typeof onClick, 'function')
-onClick()
-assert.deepEqual(opened, [{ kind: 'ssh-remote', options: undefined }], 'footer button opens the ssh-remote tab')
-console.log('✔ footer button calls sidebarRight.openTab("ssh-remote")')
-
-// ── the no-session path must not throw ─────────────────────────────────────
-let tolerated = true
-try {
-  const strictCtx = {
-    ...fakeCtx,
-    sidebarRight: { openTab() { throw new Error('no session surface is mounted') } },
-  }
-  plugin.apply(strictCtx)
-  const strictFooter = slotsRegistry.get('sidebar.footer.action:ssh-remote-open')
-  strictFooter({}).props.onClick()
-} catch {
-  tolerated = false
-}
-assert.equal(tolerated, true, 'a missing session surface is swallowed')
-console.log('✔ openTab without a session surface is tolerated')
+// ── rows use the shared UI font stack ──────────────────────────────────────
+assert.ok(!/monospace/.test(JSON.stringify({ ...entry.options })), 'no monospace in registrations')
+console.log('✔ registrations carry no font overrides')
 
 console.log('\nclient half checks passed')

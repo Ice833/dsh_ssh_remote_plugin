@@ -104,16 +104,21 @@ $DSH_HOME/
 - 密码/口令只经一次性 askpass 临时脚本（`0700`，用完即删）传递，不进 argv、不进日志；能用 `passwordEnv` 就别写明文。
 - 插件不经过 bash 工具，因此 `cc-safety-net` 之类的命令层拦截**不**覆盖它——这是给代理的真实远程能力，按「等同于宿主 shell 访问」对待。想收敛权限就用服务器侧的受限账号。
 
-## 右边栏文件浏览器
+## 侧栏入口与主区面板
 
-`lib/client.js` 是浏览器半边：它向右侧栏注册一个 `ssh-remote` 标签类型，并把远程目录树画在面板里。
-**打开方式**：左侧栏底部的 **SSH 远程文件** 按钮（`sidebar.footer.action` 席位）→ 右侧栏出现「SSH 文件」标签。
+`lib/client.js` 是浏览器半边：它在左侧栏**面板列表**里注册一行「SSH 远程文件」（`order: 25`，
+正好排在「上下文洞察」下方），并注册同名主区面板（`main` 槽，key 相同）。点这一行，中间主区就打开
+远程文件浏览器 —— 和「上下文洞察」一样的交互方式。
 
-面板能力：
+- 图标：`sidebar.panel.icon` 工厂按 id 分派，渲染一个文件夹 + 提示符的 glyph（`size` / `active` 由侧栏传入）。
+- 面板：服务器下拉（多服务器时）、当前路径、**上级** / **刷新**、目录行（名称 / 大小 / mtime）、
+  点目录进入、点文件预览前 20 KB；未配置、连不通、未知服务器都在面板内显示原因。
+- 字体：面板中英文统一使用
+  `-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif`；
+  仅目录行的 `▸/@/·` 字形与文件预览正文保留等宽（代码可读性）。
 
-- 服务器下拉（多个服务器时）、当前绝对路径、**上级** / **刷新** 按钮；
-- 目录行显示 `名称 / 大小 / mtime`，点目录进入、点文件读前 20 KB 做预览；
-- 空目录、未配置服务器、SSH 失败、未知服务器都会在面板内显示明确原因。
+> 侧栏面板列表的每一行都是**主区面板切换器**（点击会 `selectPanel(id)`），所以这一行必须配一个 `main`
+> 面板；不能用它只开右侧栏。这也正是本插件从「右侧栏标签」改为「主区面板」的原因。
 
 数据通道：浏览器**不直接说 SSH**，而是走宿主的 3 条 JSON 路由 ——
 
@@ -123,12 +128,14 @@ $DSH_HOME/
 | `POST /api/dsh-ssh-remote/ls` | `{ server?, path? }` | `{ server, host, path, entries[] }` |
 | `POST /api/dsh-ssh-remote/read` | `{ server?, path, offset?, limit?, maxBytes? }` | `{ content, bytes, truncated, lineRange }` |
 
-这三条路由注册在 **`ctx.connection.fetch`** 的共享 `/api` 通道上，因此沿用 Connection 自带的浏览器鉴权与 Host/Origin 校验（不额外开裸 HTTP 路由）。响应统一是 `{ ok: true, value }` 或 `{ ok: false, error }`，失败也走 HTTP 200，便于前端直接展示原因。
+这三条路由注册在 **`ctx.connection.fetch`** 的共享 `/api` 通道上，沿用 Connection 自带的浏览器鉴权与
+Host/Origin 校验（不额外开裸 HTTP 路由）。响应统一是 `{ ok: true, value }` 或 `{ ok: false, error }`，
+失败也走 HTTP 200，便于前端直接展示原因。
 
 验证脚本（都不需要浏览器）：
 
 ```bash
-node scripts/client-smoke.mjs   # 模块格式、tab 类型/槽位注册、开面板按钮、渲染外壳
+node scripts/client-smoke.mjs   # 模块格式、侧栏行 order、main 面板、图标、面板外壳
 node scripts/api-smoke.mjs      # 三条路由对着真实服务器跑（挂假 ctx，不重启宿主）
 ```
 
