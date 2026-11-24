@@ -2,6 +2,30 @@
 
 本插件的所有重要变更记录在此。
 
+## [1.4.0] — 2026-11-24
+
+### 新增
+
+- **工作区级服务器记忆**：面板通过 `useWorkspaces()` 的 `sessionIds` 定位当前会话所属工作区，
+  记忆键为 `dsh-ssh-remote.v1.workspace:<id>`（回退 `cwd:<cwd>` → `session:<id>`）。
+  同一工作区的会话共享一台服务器，新会话自动沿用；不同工作区互不影响。
+- **面板写操作**：新建文件夹、上传（≤5 MiB/个，多选）、下载（≤8 MiB，base64 落盘）、删除
+  （文件 `rm -f` / 目录 `rm -rf`，执行前 confirm）；行内悬停按钮 + 工具栏。
+- **添加服务器表单**：标题栏 `＋` 打开内联表单，保存即原子重写 `servers.json`（0600），
+  支持 agent / keyfile / password（只记录 `passwordEnv` 变量名）。
+- 宿主新增 6 条鉴权路由：`write` / `upload` / `download` / `mkdir` / `remove` / `config`。
+
+### 修复 / 语义调整
+
+- `ssh_exec` 改用哨兵取远端退出码：**远端命令 `exit 255` 不再被误判为传输错误**。
+- `ssh_exec` 超时改为普通结果 `{ timedOut: true, exitCode: 124 }`（原来抛错），并提示远端进程可能仍在运行；
+  `ssh_ls` / `ssh_read` 等内部读取超时仍按失败处理。
+- `cwd` 无法进入时返回 `exitCode: 97` 并在 stderr 说明。
+
+### 说明
+
+- 宿主代码改动需要重启 `dsh web` 才能加载新路由与工具语义；客户端半边仍随存盘热替换。
+
 ## [1.3.0] — 2026-11-24
 
 ### 变更

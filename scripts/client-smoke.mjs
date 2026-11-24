@@ -38,12 +38,13 @@ function createElement(type, props, ...children) {
   const flat = children.length <= 1 ? children[0] : children
   return { type, props: { ...(props ?? {}), children: flat } }
 }
+const effects = []
 const React = {
   createElement,
   useState: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}],
   useRef: (initial) => ({ current: initial }),
   useCallback: (fn) => fn,
-  useEffect: () => {},
+  useEffect: (fn) => { effects.push(fn) },
   useMemo: (fn) => fn(),
 }
 
@@ -133,7 +134,80 @@ assert.match(shell, /SSH 远程文件/, 'panel title row')
 assert.match(shell, /读取中…/, 'panel starts in its loading state')
 assert.match(shell, /↑/, 'up control rendered')
 assert.match(shell, /⟳/, 'refresh control rendered')
-console.log('✔ panel body renders: title row + header controls + loading note')
+assert.match(shell, /新建文件夹/, 'toolbar exposes “new folder”')
+assert.match(shell, /上传/, 'toolbar exposes “upload”')
+assert.match(shell, /^.*＋.*$/, 'header exposes the add-server control')
+console.log('✔ panel body renders: title row, header controls, toolbar and loading note')
+
+// ── data flow: Workspace-scoped server memory ───────────────────────────────
+const calls = []
+globalThis.fetch = async (url, init) => {
+  const href = String(url)
+  calls.push({ href, body: init && typeof init.body === 'string' ? JSON.parse(init.body) : undefined })
+  if (href.endsWith('/servers')) {
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => 'application/json' },
+      text: async () => JSON.stringify({
+        ok: true,
+        value: {
+          servers: [{ id: 'lxy', host: '192.168.6.32', port: 22, user: 'lxy', auth: 'keyfile' }, { id: 'prod', host: '10.0.0.5', port: 22, user: 'root', auth: 'agent' }],
+          default: 'prod',
+          configFile: '/tmp/servers.json',
+          configError: '',
+        },
+      }),
+    }
+  }
+  if (href.endsWith('/ls')) {
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => 'application/json' },
+      text: async () => JSON.stringify({ ok: true, value: { server: 'lxy', host: 'lxy@192.168.6.32:22', path: '/home/lxy', entries: [] } }),
+    }
+  }
+  throw new Error(`unexpected request ${href}`)
+}
+
+const sessions = { byId: { 'session-abc': { sessionId: 'session-abc', cwd: '/work/alpha' } }, ids: ['session-abc'] }
+const workspaces = {
+  items: [
+    { workspaceId: 'ws-alpha', path: '/work/alpha', sessionIds: ['session-abc'] },
+    { workspaceId: 'ws-beta', path: '/work/beta', sessionIds: ['session-other'] },
+  ],
+}
+const props = { sessionId: 'session-abc', useWorkspaces: () => workspaces, useSessions: () => sessions }
+
+/** Render once, run the collected effects, and let the promises settle. */
+async function mountPanel(panelProps) {
+  effects.length = 0 // discard effects queued by earlier renders
+  render(body(panelProps))
+  for (const effect of effects.splice(0)) effect()
+  for (let tick = 0; tick < 8; tick += 1) await new Promise((resolve) => setTimeout(resolve, 0))
+}
+
+// (a) A remembered Workspace choice is honoured over servers.json's default.
+store.set('dsh-ssh-remote.v1.workspace:ws-alpha', 'lxy')
+await mountPanel(props)
+let listed = calls.find((call) => call.href.endsWith('/ls'))
+assert.ok(listed, 'the panel asked the host for a directory listing')
+assert.equal(listed.body.server, 'lxy', 'the Workspace’s remembered server wins over the default')
+console.log('✔ remembered Workspace server is reused for the next Session in that Workspace')
+
+// (b) With no memory the default is taken and stored under the Workspace scope.
+store.clear()
+calls.length = 0
+await mountPanel(props)
+assert.equal(calls.find((call) => call.href.endsWith('/ls')).body.server, 'prod', 'falls back to servers.json default')
+assert.equal(
+  store.get('dsh-ssh-remote.v1.workspace:ws-alpha'),
+  'prod',
+  'the resolved server is stored under the Workspace scope, not the Session',
+)
+assert.equal(store.has('dsh-ssh-remote.v1.session:session-abc'), false, 'no per-Session key when a Workspace is known')
+console.log('✔ first open stores the default at dsh-ssh-remote.v1.workspace:ws-alpha')
 
 // ── the header button opens this Session's panel ───────────────────────────
 const button = header({ sessionId: 'session-abc' })

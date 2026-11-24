@@ -110,36 +110,71 @@ $DSH_HOME/
 （`conversation.session.header.utilities`，`order: 10`），点击打开该会话的右侧栏
 「SSH 远程文件」标签（`sidebarRightTabs` 注册 `ssh-remote` 类型 + `sidebar.right.pane.tab` 正文）。
 
-**为什么在右侧栏**：右侧栏是**每会话一个停靠面**，天然是「这个工作区/会话连哪台服务器」的作用域。
+右侧栏是**每会话一个停靠面**，正好是「这个工作区连哪台服务器」的作用域。
 
-- **服务器按会话记忆**：首次打开取 `servers.json` 的 `default`；在下拉里切换后写入
-  `localStorage['dsh-ssh-remote.v1.<sessionId>']`，该会话下次打开自动沿用；
-  不同会话（以及不同工作区的会话）互不影响。
-- 面板：标题行、服务器下拉、当前路径、**上级** / **刷新**、目录行（名称 / 大小 / mtime）、
-  点目录进入、点文件预览前 20 KB；未配置、连不通、未知服务器都在面板内显示原因。
-- 字体：中英文统一 `-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "PingFang SC",
-  "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif`；仅目录字形与文件预览保留等宽。
+### 服务器记忆（工作区优先）
 
-> 为什么不用左侧栏的面板列表（「上下文洞察」那一行）：那一行由侧栏 owner 渲染，点击必然
-> `selectPanel(id)` 切换**中间主区**面板，而主区面板是全局面板、拿不到会话作用域——这正是把它
-> 放在右侧栏的原因。
+选择服务器时按以下顺序取，写回第一个可用的作用域：
 
-数据通道：浏览器**不直接说 SSH**，而是走宿主的 3 条 JSON 路由 ——
+1. **工作区**：`localStorage['dsh-ssh-remote.v1.workspace:<workspaceId>']`
+   （用 `useWorkspaces()` 的 `WorkspaceView.sessionIds` 精确定位当前会话所属工作区）；
+2. 会话的工作目录：`...v1.cwd:<cwd>`（取不到 workspaceId 时的回退，`useSessions()` 的 `SessionSummary.cwd`）；
+3. 会话本身：`...v1.session:<sessionId>`。
 
-| 路由 | 请求体 | 返回 |
+因此同一工作区的会话共享一台服务器（新会话自动沿用），不同工作区各自独立；`servers.json` 的
+`default` 只在完全没有记忆时兜底。
+
+### 面板操作
+
+| 操作 | 说明 |
+| --- | --- |
+| 目录导航 | 点目录进入；`↑` 上级；`⟳` 刷新；路径行显示解析后的绝对路径 |
+| 预览 | 点文件读前 20 KB；预览条自带下载与关闭 |
+| 下载 | 行内 `⤓` 或预览条 `⤓`：宿主读回文件（≤8 MiB）并以 base64 返回，浏览器落盘 |
+| 上传 | 工具栏 `⇧ 上传`：可选多个文件（单个 ≤5 MiB），base64 经鉴权路由写到当前目录 |
+| 新建文件夹 | 工具栏 `＋ 新建文件夹`，输入名字后 `mkdir -p` |
+| 删除 | 行内 `✕`：文件 `rm -f`，目录 `rm -rf`，执行前浏览器 `confirm` |
+| 添加服务器 | 标题栏 `＋`：内联表单（标识/主机/端口/用户/认证），保存即写入 `servers.json`（0600，原子替换） |
+
+> 上传/下载上限写在 `lib/index.js`（`MAX_UPLOAD_BYTES` / `MAX_DOWNLOAD_BYTES`）与 `lib/client.js`
+> （`MAX_UPLOAD_BYTES`）里，需要更大就一起调。
+
+字体：中英文统一 `-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "PingFang SC",
+"Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif`；仅目录字形与文件预览保留等宽。
+
+### 数据通道
+
+浏览器**不直接说 SSH**，而是走宿主注册在 **`ctx.connection.fetch`** 共享 `/api` 通道上的路由
+（沿用 Connection 的浏览器鉴权与 Host/Origin 校验）：
+
+| 路由（均 POST） | 请求体 | 返回 |
 | --- | --- | --- |
-| `POST /api/dsh-ssh-remote/servers` | `{}` | 服务器清单（不含任何凭据）、默认服务器、配置文件路径与解析错误 |
-| `POST /api/dsh-ssh-remote/ls` | `{ server?, path? }` | `{ server, host, path, entries[] }` |
-| `POST /api/dsh-ssh-remote/read` | `{ server?, path, offset?, limit?, maxBytes? }` | `{ content, bytes, truncated, lineRange }` |
+| `/api/dsh-ssh-remote/servers` | `{}` | 服务器清单（不含凭据）、默认服务器、配置文件路径与解析错误 |
+| `/api/dsh-ssh-remote/ls` | `{ server?, path? }` | `{ server, host, path, entries[] }` |
+| `/api/dsh-ssh-remote/read` | `{ server?, path, offset?, limit?, maxBytes? }` | `{ content, bytes, truncated, lineRange }` |
+| `/api/dsh-ssh-remote/write` | `{ server?, path, content, append?, createParents? }` | `{ bytes, appended }` |
+| `/api/dsh-ssh-remote/upload` | `{ server?, path, contentBase64 }` | `{ bytes }` |
+| `/api/dsh-ssh-remote/download` | `{ server?, path, maxBytes? }` | `{ base64, bytes, truncated }` |
+| `/api/dsh-ssh-remote/mkdir` | `{ server?, path }` | `{ path }` |
+| `/api/dsh-ssh-remote/remove` | `{ server?, path, recursive? }` | `{ path, recursive }` |
+| `/api/dsh-ssh-remote/config` | `{ id, host, port?, user?, auth?, identityFile?, passwordEnv?, setDefault? }` | 重写后的服务器清单 |
 
-这三条路由注册在 **`ctx.connection.fetch`** 的共享 `/api` 通道上，沿用 Connection 自带的浏览器鉴权与
-Host/Origin 校验。响应统一是 `{ ok: true, value }` 或 `{ ok: false, error }`，失败也走 HTTP 200。
+响应统一 `{ ok: true, value }` / `{ ok: false, error }`，失败也走 HTTP 200，便于前端直接展示原因。
+
+### 远程命令语义（宿主工具）
+
+- **退出码是数据**：`ssh` 自己用 255 表示传输失败，因此 `ssh_exec` 把命令放进子 shell 执行，并在其后
+  打印哨兵 `__DSH_SSH_EXIT__<code>`；命令自身 `exit 255` 会如实返回 `exitCode: 255`，
+  只有“哨兵缺失 + 退出码 255”才判定为传输层错误。
+- **超时是结果**：`timeoutSec` 到点返回 `{ timedOut: true, exitCode: 124 }`，不再抛错；本机 `ssh`
+  被杀，远端进程可能继续运行（渲染文本会提示）。
+- **cwd 失败**返回 `exitCode: 97` 并把原因写到 stderr。
 
 验证脚本（都不需要浏览器）：
 
 ```bash
-node scripts/client-smoke.mjs   # 模块格式、tab 类型、正文 inject 携带 sessionId、标题栏按钮、面板外壳
-node scripts/api-smoke.mjs      # 三条路由对着真实服务器跑（挂假 ctx，不重启宿主）
+node scripts/client-smoke.mjs   # 模块格式、tab 注册、inject 带 sessionId、工作区记忆读写、面板外壳
+node scripts/api-smoke.mjs      # 9 条路由 + 工具语义，对着真实服务器跑（含临时目录的增删）
 ```
 
 ## 维护
