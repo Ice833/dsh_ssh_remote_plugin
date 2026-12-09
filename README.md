@@ -184,3 +184,8 @@ node scripts/api-smoke.mjs      # 9 条路由 + 工具语义，对着真实服�
 - **临时停用**：把 `profiles/web/cordis.patch.yml` 里那一行 `- id: ssh-remote` 注释掉（同样热生效）；彻底删除则同时移除 `node_modules` 里的链接与 `package.json` 的依赖项。
 - **想变成自带补丁的独立 bundle**：给 `package.json` 加
   `"dsh": {"bundle": {"patch": "./cordis.patch.yml"}}`，把本行搬进包的 `cordis.patch.yml`，再 `dsh plugin --profile web add <路径>`；届时要从本 profile 的 `cordis.patch.yml` 里删掉重复的 `insert`（同名工具不能注册两次）。
+
+## License
+
+BSD 3-Clause License. 见仓库根目录的 [LICENSE](./LICENSE)；
+Copyright (c) 2026, Ice833.
