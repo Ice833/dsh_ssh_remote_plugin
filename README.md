@@ -47,7 +47,8 @@ $DSH_HOME/
       "host": "203.0.113.10",
       "port": 22,
       "user": "root",
-      "auth": "keyfile"
+      "auth": "keyfile",
+      "root": "/srv/app"
     },
     "db": {
       "host": "10.0.0.7",
@@ -73,6 +74,8 @@ $DSH_HOME/
 
 其余字段：`connectTimeoutSec`（默认 10）、`timeoutSec`（单命令默认 60）、`hostKeyPolicy`（`accept-new`｜`strict`｜`off`）、`knownHostsFile`、`proxyJump`、`extraSshArgs`（字符串数组，原样追加给 ssh/scp）。
 
+`root` 是该服务器的**可写根目录**（必须是绝对路径），安全围栏用它限制远端写入范围；留空则默认取**远端登录家目录**。见下一节。
+
 也可以干脆把这组定义写进组合行，不落 JSON 文件：
 
 ```yaml
@@ -90,6 +93,35 @@ $DSH_HOME/
 ```
 
 行内定义与 JSON 文件按 **id 合并，JSON 文件覆盖行内**；`default` 缺省时若只有一个服务器就用它。
+
+## 安全围栏
+
+会话的沙箱策略（`ctx.sandboxPolicy`）管的是**本机**上的副作用；远端是另一台机器，策略本身够不到它。
+没有围栏时，一个只读会话照样能改远端文件、跑远端命令。本插件把会话解析出的模式应用到每一个远端副作用上。
+
+行配置 `sandbox`（默认 `inherit`）：
+
+| 取值 | 含义 |
+| --- | --- |
+| `inherit` | 跟随会话解析出的沙箱模式（**默认**） |
+| `off` | 关闭围栏，等同 1.4.x 的行为 |
+| `read-only` / `workspace-write` / `danger-full-access` | 强制指定模式，不看会话当前模式 |
+
+各模式下的行为：
+
+| 操作 | `read-only` | `workspace-write` | `danger-full-access` |
+| --- | --- | --- | --- |
+| `ssh_ls` / `ssh_read` / `ssh_status` | 允许 | 允许 | 允许 |
+| `ssh_exec` | **拒绝** | 允许 | 允许 |
+| `ssh_write` / `ssh_upload`（远端写入） | **拒绝** | 限制在服务器的 `root`（默认远端登录家目录）内 | 允许 |
+| `ssh_download`（本地落盘） | **拒绝** | 限制在会话的 workspace 根目录内 | 允许 |
+
+拒绝时抛出的错误带 `code: FS_SANDBOX_DENIED`，消息形如
+`[sandbox: remote access denied under read-only mode]`；`ssh_status` 会报告当前模式与每台服务器的可写根目录。
+
+**边界**：围栏是**遏制**，不是安全边界。远端路径按**词法**比较——符号链接与 TOCTOU 仍可能逃逸；
+一旦 `ssh_exec` 跑起 shell，`cd` 可达任意位置。硬边界要放在远端一侧（受限账号、容器、只读挂载）。
+围栏只作用于**代理工具**；右边栏面板是直接的人机界面，不受会话模型权限约束。
 
 ## 验证
 
@@ -173,8 +205,10 @@ $DSH_HOME/
 验证脚本（都不需要浏览器）：
 
 ```bash
+node scripts/smoke.mjs         # 7 个工具的 schema + 无配置/坏配置/不可达服务器的失败路径
+node scripts/sandbox-smoke.mjs  # 围栏：纯函数、三种模式下的工具行为、root 校验
 node scripts/client-smoke.mjs   # 模块格式、tab 注册、inject 带 sessionId、工作区记忆读写、面板外壳
-node scripts/api-smoke.mjs      # 9 条路由 + 工具语义，对着真实服务器跑（含临时目录的增删）
+node scripts/api-smoke.mjs      # 9 条路由 + 工具语义 + 真实服务器上的围栏行为
 ```
 
 ## 维护

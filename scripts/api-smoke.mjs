@@ -29,7 +29,9 @@ function mount(config = {}) {
       return () => disposer?.()
     },
     inject(deps, callback) {
-      assert.deepEqual(deps, ['connection'])
+      // `sandboxPolicy` is optional in this mount: without it the fence has no
+      // mode to inherit and stays open, which is what this live suite checks.
+      if (!deps.includes('connection')) return
       callback({
         connection: {
           fetch: {
@@ -190,5 +192,57 @@ const ok = await exec.execute({ command: 'printf "a\\nb\\n"; exit 3', cwd: '/tmp
 assert.equal(ok.exitCode, 3)
 assert.equal(ok.stdout, 'a\nb\n', 'the sentinel is stripped, trailing newline preserved')
 console.log('✔ sentinel stripped from stdout, remote exit 3 preserved')
+
+// ── the fence, against the real server ─────────────────────────────────────
+// A workspace-write Session may write inside the server's writable root. With
+// no explicit root the fence uses the remote login home, so a path outside it
+// is refused while one inside it goes through.
+{
+  const fenceTools = []
+  const policy = { resolve: () => ({ mode: 'workspace-write', workspaceRoot: tmpdir() }) }
+  const fenceCtx = {
+    tools: { register: (definition) => (fenceTools.push(definition), () => {}) },
+    effect: (callback) => {
+      const disposer = callback()
+      return () => disposer?.()
+    },
+    inject(deps, callback) {
+      if (deps.includes('sandboxPolicy')) callback({ sandboxPolicy: policy })
+    },
+    get: (name) => (name === 'sandboxPolicy' ? policy : undefined),
+  }
+  plugin.apply(fenceCtx, {})
+  const fenceBy = Object.fromEntries(fenceTools.map((tool) => [tool.name, tool]))
+  const fenceExec = { agent: { session: { id: 'api-smoke' } } }
+
+  const fenceStatus = await fenceBy.ssh_status.execute({ probe: false }, fenceExec)
+  assert.equal(fenceStatus.sandboxMode, 'workspace-write')
+  assert.equal(fenceStatus.sandboxSource, 'session')
+
+  const outside = `/tmp/dsh-ssh-remote-fence-${process.pid}`
+  await assert.rejects(
+    () => fenceBy.ssh_write.execute({ path: `${outside}/note.txt`, content: 'x' }, fenceExec),
+    (error) => {
+      assert.equal(error.code, 'FS_SANDBOX_DENIED')
+      assert.match(error.message, /outside the allowed root/)
+      return true
+    },
+  )
+  console.log('✔ a workspace-write Session cannot write outside the server\'s writable root')
+
+  // The remote login home is the writable root when the server declares none,
+  // so ask the server where it is rather than assuming a local path.
+  const home = (await fenceBy.ssh_exec.execute({ command: 'printf %s "$HOME"' }, fenceExec)).stdout.trim()
+  assert.ok(home.startsWith('/'), `remote home resolves to an absolute path (got ${JSON.stringify(home)})`)
+
+  const inside = `${home}/.dsh-ssh-fence-probe-${process.pid}`
+  try {
+    const written = await fenceBy.ssh_write.execute({ path: inside, content: 'ok\n' }, fenceExec)
+    assert.ok(written.bytes > 0)
+    console.log('✔ the same write inside the writable root goes through')
+  } finally {
+    await fenceBy.ssh_exec.execute({ command: `rm -f ${JSON.stringify(inside)}` }, fenceExec).catch(() => {})
+  }
+}
 
 console.log('\npanel API + tool checks passed')

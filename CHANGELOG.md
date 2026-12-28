@@ -2,6 +2,34 @@
 
 本插件的所有重要变更记录在此。
 
+## [1.5.0] — 2026-12-28
+
+### 新增
+
+- **安全围栏**：新增 `lib/sandbox.js`，把会话的沙箱策略（`ctx.sandboxPolicy`）应用到**远端副作用**上。
+  - 模式：`read-only` / `workspace-write` / `danger-full-access`，默认 `inherit`（跟随会话解析出的模式）；
+    行配置 `sandbox` 可强制指定某一种模式，或设 `off` 完全关闭围栏。
+  - `read-only` 下拒绝 `ssh_exec` / `ssh_write` / `ssh_upload` / `ssh_download`；`ssh_ls` / `ssh_read` / `ssh_status` 仍可用。
+  - `workspace-write` 下，远端写入被限制在服务器的**可写根目录**内：服务器可用 `root` 指定绝对路径，
+    未指定时默认取**远端登录家目录**（首次使用时探测并缓存）。
+  - `ssh_download` 的本地落盘路径被限制在会话的 **workspace 根目录**内。
+  - 拒绝时抛出的错误带 `code: FS_SANDBOX_DENIED`，消息以 `[sandbox: remote access denied under <mode> mode]` 开头。
+- **服务器可写根目录**：`servers.json` 新增 `root` 字段（必须是绝对路径），面板的「添加服务器」表单
+  与 `/servers` 路由都支持它；`ssh_status` 会报告每台服务器的可写根目录与当前围栏模式。
+- 新增测试脚本 `scripts/sandbox-smoke.mjs`（围栏纯函数 + 三种模式下的工具行为）。
+
+### 语义调整
+
+- **远端写入默认被限制在远端登录家目录内**。`workspace-write` 会话若要写 `/tmp` 等家目录之外的路径，
+  需给该服务器配置 `root`（或在行配置里把 `sandbox` 设为 `danger-full-access`）。
+
+### 说明
+
+- 围栏是**遏制**而非安全边界：远端路径按词法比较，符号链接与 TOCTOU 仍可能逃逸；
+  一旦 `ssh_exec` 跑起 shell，`cd` 可达任意位置。硬边界需在远端一侧（受限账号、容器、只读挂载）。
+- 围栏只作用于**代理工具**；右边栏面板是直接的人机界面，不受会话模型权限约束。
+- 宿主代码改动需要重启 `dsh web` 才能加载新路由与工具语义；客户端半边仍随存盘热替换。
+
 ## [1.4.0] — 2026-11-24
 
 ### 新增

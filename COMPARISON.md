@@ -1,9 +1,11 @@
 # dsh-ssh-remote 与 flymysql/dsh-remote 对比
 
-> 对比对象：本仓库 `dsh-ssh-remote` v1.4.0（提交 `70dfd38`）
+> 对比对象：本仓库 `dsh-ssh-remote` v1.5.0
 > 对比基准：[flymysql/dsh-remote](https://github.com/flymysql/dsh-remote) v2.2.0（提交 `1212dd3`，MIT）
 > 对比日期：2026-12-28 · DSH 运行时：0.4.0-rc.1
 > 方法：静态代码走查（两侧源码逐文件阅读），未做端到端行为压测。
+>
+> v1.5.0 为本插件补上了安全围栏（见 §8.2），§8.2 与 §13 的结论据此更新。
 
 ---
 
@@ -38,10 +40,10 @@
 | 指标 | dsh-remote | dsh-ssh-remote | 倍率 |
 | --- | ---: | ---: | ---: |
 | 注册给代理的工具数 | **29**（`rw_*`） | **7**（`ssh_*`） | 4.1× |
-| 宿主半边 LOC | 47,488（不含 vendor） | 1,535（`lib/index.js` + `lib/ssh.js`） | 31× |
-| 浏览器半边 LOC | 10,680（单文件 `lib/client.js`） | 911（单文件 `lib/client.js`） | 11.7× |
+| 宿主半边 LOC | 47,488（不含 vendor） | 1,923（`lib/index.js` + `lib/ssh.js` + `lib/sandbox.js`） | 25× |
+| 浏览器半边 LOC | 10,680（单文件 `lib/client.js`） | 918（单文件 `lib/client.js`） | 11.6× |
 | 路由数 | **47**（`/dsh-remote/*`，16 个模块） | **9**（`/api/dsh-ssh-remote/*`，单文件） | 5.2× |
-| 测试文件 | 358（`test/*.test.js`，62,133 行测试代码） | 3（`scripts/smoke*.mjs`，569 行） | 119× |
+| 测试文件 | 358（`test/*.test.js`，62,133 行测试代码） | 4（`scripts/smoke*.mjs`，866 行） | 90× |
 | 第三方依赖 | `ssh2`、`iconv-lite`、`schemastery`、`yaml` + vendored ssh2/jsdiff | **零运行时依赖** | — |
 | 内嵌 vendor 代码 | 20,682 行（ssh2 2.0.0 + jsdiff 9.0.0） | 0 | — |
 | 提交数 | 数千（社区） | 9 | — |
@@ -256,18 +258,19 @@ dsh-remote 选择进程内 ssh2 是为了连接池与 SFTP，代价是必须自�
 | 传输 | 双注册（webServer 供本地工具/TUI，connection 供浏览器） | 单注册 |
 | WebSocket | **无**（终端刻意用轮询） | 无 |
 
-### 8.2 安全围栏——本插件的明确缺口
+### 8.2 安全围栏
 
 | 能力 | dsh-remote | dsh-ssh-remote |
 | --- | --- | --- |
-| 远端路径围栏 | **有**：`lib/remote-sandbox.js`，模式 `read-only`/`workspace-write`/`danger-full-access`，操作分类 `read/write/exec/tunnel/connect`；`workspace-write` 把远端写入限制在工作区根内；拒绝时返回官方形状 `[sandbox: mode] …` + `err.code='FS_SANDBOX_DENIED'` | **无**（`grep sandbox\|realpath\|traverse` 在 `lib/index.js` 中零命中） |
-| 围栏强度声明 | 源码注释明确写「**这是遏制不是安全边界**」——路径按**词法**比较，符号链接与 TOCTOU 可逃逸；一旦 bash 跑起来，`cd` 到哪都行 | 无任何声明或实现 |
-| 本地路径围栏 | 有（`lib/local-workspace.js` realpath 祖先检查、拒绝符号链接；下载目标必须留在镜像内） | 无（`ssh_download` 的本地路径由调用方指定） |
+| 远端路径围栏 | **有**：`lib/remote-sandbox.js`，模式 `read-only`/`workspace-write`/`danger-full-access`，操作分类 `read/write/exec/tunnel/connect`；`workspace-write` 把远端写入限制在工作区根内；拒绝时返回官方形状 `[sandbox: mode] …` + `err.code='FS_SANDBOX_DENIED'` | **有（v1.5.0 起）**：`lib/sandbox.js`，同样的三种模式；`read-only` 拒绝 exec 与所有写入，`workspace-write` 把远端写入限制在服务器的 `root`（默认远端登录家目录）内；拒绝时抛 `code='FS_SANDBOX_DENIED'` |
+| 围栏强度声明 | 源码注释明确写「**这是遏制不是安全边界**」——路径按**词法**比较，符号链接与 TOCTOU 可逃逸；一旦 bash 跑起来，`cd` 到哪都行 | 同样声明为**遏制而非安全边界**（`lib/sandbox.js` 头部注释） |
+| 本地路径围栏 | 有（`lib/local-workspace.js` realpath 祖先检查、拒绝符号链接；下载目标必须留在镜像内） | **有（v1.5.0 起）**：`ssh_download` 的本地落盘路径限制在会话的 workspace 根内 |
 | 凭据红线扫描 | 有（写入共享记忆前扫描密钥） | 无（无共享记忆） |
 | 审计日志 | 有 | 无 |
 | 主机指纹策略 | `accept-new`/`verify`/`off` | 固定 TOFU（自建 `known_hosts`） |
 
-> **这是本插件最需要补的一环。** 代理可以传任意 `path` 去读或写远端任意位置，`ssh_exec` 更可以执行任意命令——当前没有任何模式开关可以限制。
+> **v1.5.0 已补上这一环。** 此前代理可以传任意 `path` 去写远端任意位置、`ssh_exec` 更可以执行任意命令，且没有任何模式开关可以限制。现在围栏跟随会话的沙箱策略，详见 [README 的「安全围栏」](./README.md#安全围栏)。
+> 剩余差距：dsh-remote 还有凭据红线扫描、审计日志与 `tunnel`/`connect` 操作分类，本插件尚无。
 
 ### 8.3 容量上限对照
 
@@ -330,20 +333,20 @@ dsh-remote 选择进程内 ssh2 是为了连接池与 SFTP，代价是必须自�
 
 1. **面积**：dsh-remote 覆盖完整远程研发工作台（29 工具 / 47 路由 / 49 个 UI 组件），本插件覆盖 SSH 原语子集（7 工具 / 9 路由 / 1 个面板）。
 2. **绑定**：dsh-remote 用**镜像 + cwd** 让目标不可选错；本插件用**显式 server id + 浏览器记忆**保持零门槛，但把选错目标的责任交给调用方。
-3. **成熟度**：dsh-remote 有 CI、覆盖率闸门、真实集成测试、自动发布与 358 个测试文件；本插件只有 3 个 smoke 脚本、无 CI、9 次提交。
+3. **成熟度**：dsh-remote 有 CI、覆盖率闸门、真实集成测试、自动发布与 358 个测试文件；本插件只有 4 个 smoke 脚本、无 CI。
 
 ---
 
 ## 13. 对本插件的借鉴建议（按性价比排序）
 
-> 仅为分析结论，**未实施**。是否采纳由维护者决定。
+> 仅为分析结论。**第 1、2 项已在 v1.5.0 实施**（见 §8.2），其余是否采纳由维护者决定。
 
 ### P0——安全与正确性
 
 | # | 建议 | 依据 |
 | --- | --- | --- |
-| 1 | **加远端路径围栏**：`read-only`/`workspace-write`/`danger-full-access` 三模式，接宿主的 `ctx.sandboxPolicy`，拒绝时返回 `[sandbox: mode] …` + `err.code='FS_SANDBOX_DENIED'` | dsh-remote `lib/remote-sandbox.js` |
-| 2 | **加 `exec` 围栏开关**：至少能整体禁用 `ssh_exec` | 同上 |
+| 1 | ~~**加远端路径围栏**~~ **✅ v1.5.0 已实施**：`read-only`/`workspace-write`/`danger-full-access` 三模式，接宿主的 `ctx.sandboxPolicy`，拒绝时返回 `[sandbox: mode] …` + `err.code='FS_SANDBOX_DENIED'` | dsh-remote `lib/remote-sandbox.js` |
+| 2 | ~~**加 `exec` 围栏开关**~~ **✅ v1.5.0 已实施**：`read-only` 模式下 `ssh_exec` 被拒绝 | 同上 |
 | 3 | 补 `ssh_mkdir` / `ssh_remove` / `ssh_move` 三个**代理工具**（面板已有按钮，代理没有） | dsh-remote 工具表 |
 | 4 | 补 `ssh_search`（远端递归搜索） | 同上 |
 | 5 | `ssh_write` 加 **mtime/revision 乐观锁**，避免覆盖他人的并发修改 | `lib/remote-write.js` |
@@ -396,7 +399,7 @@ dsh-remote 选择进程内 ssh2 是为了连接池与 SFTP，代价是必须自�
 | 凭据后端 | `lib/credential.js:160–183` |
 | 客户端 5 个 tab / 9 个 slot | `lib/client.js:8111–8125`、`lib/client.js:10624–10670` |
 | 客户端 10680 行、49 个组件 | `lib/client.js` 全文统计 |
-| 本插件 7 工具 / 9 路由 | `lib/index.js:558–960`、`lib/index.js:1068–1185` |
+| 本插件 7 工具 / 9 路由 | `lib/index.js:676–1178`、`lib/index.js:1237–1336` |
 | 本插件右栏 tab 注册 | `lib/client.js:888–907` |
 | 本插件作用域链 | `lib/client.js:171–175` |
-| 本插件无路径围栏 | `lib/index.js` 全文 grep `sandbox\|realpath\|traverse` 零命中 |
+| 本插件路径围栏 | `lib/sandbox.js` 全文（模式解析、词法包含判断、拒绝消息形状） |
