@@ -185,6 +185,13 @@ node scripts/api-smoke.mjs      # 9 条路由 + 工具语义，对着真实服�
 - **想变成自带补丁的独立 bundle**：给 `package.json` 加
   `"dsh": {"bundle": {"patch": "./cordis.patch.yml"}}`，把本行搬进包的 `cordis.patch.yml`，再 `dsh plugin --profile web add <路径>`；届时要从本 profile 的 `cordis.patch.yml` 里删掉重复的 `insert`（同名工具不能注册两次）。
 
+## 与 dsh-remote 的对比
+
+社区已有功能更完整的同类插件 [flymysql/dsh-remote](https://github.com/flymysql/dsh-remote)（MIT，v2.2.0）。
+两者的定位、工具面、传输层、绑定模型与安全围栏对比见
+[COMPARISON.md](./COMPARISON.md)。一句话：dsh-remote 是完整的远程研发工作台，
+本插件是零门槛的 SSH 原语工具集；两者工具名与右栏 tab key 均不冲突，可同时安装。
+
 ## License
 
 BSD 3-Clause License. 见仓库根目录的 [LICENSE](./LICENSE)；
